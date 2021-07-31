@@ -8,7 +8,7 @@ import json
 import os
 
 logger = logging.getLogger(__name__)
-logger.propagate = False # required as we want turn off duplicates of logs with global settings
+logger.propagate = False  # required as we want turn off duplicates of logs with global settings
 logging_format = "# %(asctime)s %(levelname)+6s %(filename)s(%(lineno)s): %(message)s"
 stream = logging.StreamHandler()
 formatter = logging.Formatter(logging_format, "%H:%M:%S")
@@ -16,7 +16,7 @@ stream.setFormatter(formatter)
 logger.addHandler(stream)
 logger.setLevel(logging.INFO)
 
-PROHIBITED_NAMES = ("user")
+PROHIBITED_NAMES = "user"
 
 
 def json_to_dict_converter(data: tuple):
@@ -277,14 +277,14 @@ class Table(Base):
         self.query = f"Select * FROM {self.name}"
         self.exe()
         return self._columns
-    
+
     @property
     def columns_type(self):
         """Return all columns and their types"""
         if self._kwargs:
             query = f"SELECT column_name, data_type FROM information_schema.columns WHERE table_name = '{self.name}'"
             result = self._exe(query)
-            result = {i[0]:i[1] for i in result}
+            result = {i[0]: i[1] for i in result}
             for key, value in result.items():
                 if key == "primary_key":
                     result[key] = value.upper()
@@ -298,8 +298,8 @@ class Table(Base):
         else:
             query = f"PRAGMA TABLE_INFO({self.name})"
             result = self._exe(query)
-            result = {i[1]:i[2] for i in result}
-        
+            result = {i[1]: i[2] for i in result}
+
         return result
 
     @property
