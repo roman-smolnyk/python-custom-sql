@@ -2,9 +2,21 @@ try:
     import psycopg2
 except Exception as e:
     pass
+import logging
 import sqlite3
 import json
 import os
+
+logger = logging.getLogger(__name__)
+logger.propagate = False # required as we want turn off duplicates of logs with global settings
+logging_format = "# %(asctime)s %(levelname)+6s %(filename)s(%(lineno)s): %(message)s"
+stream = logging.StreamHandler()
+formatter = logging.Formatter(logging_format, "%H:%M:%S")
+stream.setFormatter(formatter)
+logger.addHandler(stream)
+logger.setLevel(logging.INFO)
+
+PROHIBITED_NAMES = ("user")
 
 
 def json_to_dict_converter(data: tuple):
@@ -122,7 +134,12 @@ class Base:
             connection = sqlite3.connect(self._db_name)
         return connection
 
-    def _execute(self, query, data=None, fetch="all", columns=False):
+    def _exe(self, query, data=None, fetch="all", columns=False):
+        logger.debug(f"_exe start")
+        logger.debug(f"query = {query}")
+        logger.debug(f"data = {data}")
+        logger.debug(f"fetch = {fetch}")
+        logger.debug(f"columns = {columns}")
         connection = self._connect()
         if self._kwargs:
             connection.autocommit = True
@@ -138,13 +155,14 @@ class Base:
             cursor.execute(query)
 
         try:
-            if fetch == "one":
+            if fetch == 1:
                 result = cursor.fetchone()
             elif fetch == "all":
                 result = cursor.fetchall()
             elif isinstance(fetch, int):
                 result = cursor.fetchmany(fetch)
-            elif not fetch:
+            elif fetch == None:
+                logger.debug(f"_exe end")
                 self._connection = connection
                 self._cursor = cursor
                 return self._cursor_wrapper()
@@ -172,6 +190,7 @@ class Base:
             connection.autocommit = False
         connection.close()
 
+        logger.debug(f"_exe end")
         """Return columns that are equeal to the result. So if we fetched only id, columns = ["id"]"""
         if columns:
             return self._columns, result
@@ -184,13 +203,13 @@ class Base:
 
     def _check_cleared_attributes(self):
         if self.query or self._data:
-            raise ValueError("You forgot to .execute()")
+            raise ValueError("You forgot to .exe()")
 
-    def execute(self, fetch="all", columns=False):
+    def exe(self, fetch="all", columns=False):
         """fetch = "all" | "one" | 23(how many) | None : IF None returns wrapper for cursor and connection\n
         columns = False | True : IF True returns 'colums and result' ELSE returns only 'result'\n
         Obligatory everywhere except retrieving obj attributes"""
-        result = self._execute(self.query, self._data, fetch, columns)
+        result = self._exe(self.query, self._data, fetch, columns)
         self.__clear_attributes()
         return result
 
@@ -207,11 +226,10 @@ class Database(Base):
     def tables(self):
         """Return all tables that exist in current database"""
         if self._kwargs:
-            query = "SELECT table_schema, table_name, FROM information_schema.tables WHERE (table_schema = 'public')"
-            self.query = query + " ORDER BY table_schema, table_name;"
+            self.query = "SELECT table_name FROM information_schema.tables WHERE (table_schema = 'public')"
         else:
             self.query = "SELECT name FROM sqlite_master WHERE type='table'"
-        result = self.execute()
+        result = self.exe()
         tables_list = []
         for table in result:
             tables_list.append(table[0])
@@ -220,7 +238,7 @@ class Database(Base):
     def create(self):
         """sqlite3 : database_name.db\n
         postgres : database_name\n
-        Do not forget to execute()"""
+        Do not forget to exe()"""
         if self._kwargs:
             self.query = f"CREATE DATABASE {self.name}"
         else:
@@ -231,14 +249,14 @@ class Database(Base):
         return self
 
     def drop(self):
-        """Do not forget to execute()"""
+        """Do not forget to exe()"""
         if self._kwargs:
             self.query = f"DROP DATABASE IF EXISTS {self.name}"
         else:
             os.remove(self.name)
         return self
 
-    def __call__(self, name: str = None):
+    def __call__(self, name: str = ""):
         self._check_cleared_attributes()
         if name:
             self.name = name
@@ -257,20 +275,44 @@ class Table(Base):
     def columns(self):
         """Return all columns that exist in current table"""
         self.query = f"Select * FROM {self.name}"
-        self.execute()
+        self.exe()
         return self._columns
+    
+    @property
+    def columns_type(self):
+        """Return all columns and their types"""
+        if self._kwargs:
+            query = f"SELECT column_name, data_type FROM information_schema.columns WHERE table_name = '{self.name}'"
+            result = self._exe(query)
+            result = {i[0]:i[1] for i in result}
+            for key, value in result.items():
+                if key == "primary_key":
+                    result[key] = value.upper()
+                    continue
+                if value == "integer":
+                    result[key] = "INT"
+                elif value == "double precision":
+                    result[key] = "FLOAT"
+                else:
+                    result[key] = value.upper()
+        else:
+            query = f"PRAGMA TABLE_INFO({self.name})"
+            result = self._exe(query)
+            result = {i[1]:i[2] for i in result}
+        
+        return result
 
     @property
     def rowcount(self):
         """Return amount of rows in current table"""
         self.query = f"Select * FROM {self.name}"
-        result = self.execute()
+        result = self.exe()
         return len(result)
 
     def create(self, **columns):
         """create(id="#", name=str, number=int ...)\n
         \# - primary key (no need to add it as table always has one default first column 'primary_key')\n
-        Do not forget to execute()"""
+        Do not forget to exe()"""
         name_type = ""
         columns = {**{"primary_key": "#"}, **columns}
         for key, value in columns.items():
@@ -281,7 +323,7 @@ class Table(Base):
         return self
 
     def drop(self):
-        """Do not forget to execute()"""
+        """Do not forget to exe()"""
         self.query = f"DROP TABLE IF EXISTS {self.name}"
         return self
 
@@ -369,8 +411,8 @@ class Table(Base):
             self.query += f" {__logic} {condition}"
 
     def print(self):
-        """Execute query and print prettified result"""
-        columns, result = self.execute(columns=True)
+        """exe query and print prettified result"""
+        columns, result = self.exe(columns=True)
         if not result:
             print(None)
 
@@ -414,9 +456,9 @@ class SQL:
         self.table = Table(tb_name, db_name, self, **kwargs)
         self.database = Database(db_name, self, **kwargs)
 
-    def execute(self, query, data=None, fetch="all", columns=False):
+    def exe(self, query, data=None, fetch="all", columns=False):
         """Raw sql query"""
-        return self.database._execute(query, data, fetch, columns)
+        return self.database._exe(query, data, fetch, columns)
 
     def prettify(self, columns, result):
         """Prettify query result"""
@@ -456,18 +498,34 @@ if __name__ == "__main__":
     sql = SQL(tb_name="rabbit", **postgres)
 
     sql = SQL("oklahoma.db")
-    sql.database("berino.db").create().execute()
-    sql.table("user").create(name=str, stack=int, score=float).execute()
-    sql.table.insert("Vetila", 999, 34.1).execute()
-    sql.table.insert(name="Hemel", stack=861, score=0.3).execute()
+    sql.database("berino.db").create().exe()
+    sql.table("user").create(name=str, stack=int, score=float).exe()
+    sql.table.insert("Vetila", 999, 34.1).exe()
+    sql.table.insert(name="Hemel", stack=861, score=0.3).exe()
     print(sql.table.columns)
     print(sql.database.tables)
-    sql.table.update(stack=1375).where(name="Hemel").and_("<", score=0.5).execute()
-    sql.table.update("Burito", 300, 978.7).where(score=34.1).execute()
-    cols, result = sql.table.select("name").where(stack=1375).or_(name="Hemel").execute("one", columns=True)
+    sql.table.update(stack=1375).where(name="Hemel").and_("<", score=0.5).exe()
+    sql.table.update("Burito", 300, 978.7).where(score=34.1).exe()
+    cols, result = sql.table.select("name").where(stack=1375).or_(name="Hemel").exe("one", columns=True)
     print(cols, result)
     sql.table.select("*").print()
-    cols, result = sql.table.select("*").execute(columns=True)
+    cols, result = sql.table.select("*").exe(columns=True)
     print(sql.prettify(cols, result))
     ...
     """
+    postgres = {
+        "database": "oklahoma",
+        "user": "postgres",
+        "password": "12345",
+        "host": "localhost",
+    }
+
+    sql = SQL(**postgres)
+    # x = sql.exe("SELECT * FROM pg_catalog.pg_tables;", columns=True)
+    x = sql.exe("SELECT table_name FROM information_schema.tables WHERE (table_schema = 'public')")
+    x = [i[0] for i in x]
+    logger.info(f"{x}")
+    # x = sql.table._symbol
+    # print(x)
+    # x = sql.table("userr").create(name=str).exe()
+    # print(x)
