@@ -1,3 +1,4 @@
+# pytest .\test_sql.py -s -x -v --durations=0
 from sql import SQL
 
 postgres = {
@@ -9,34 +10,42 @@ postgres = {
 
 
 class TestSQL:
-    sql = SQL("test.db")
     sql = SQL(**postgres)
-    table = "userr"
+    sql = SQL("test.db")
+
+    table = "test_table"
 
     def test_drop_table(self):
-        self.sql.table(self.table).create(name=str).exe()
+        self.sql.table(self.table).create(name=str)
         tables = self.sql.database.tables
         assert self.table in tables
-        self.sql.table(self.table).drop().exe()
+        self.sql.table(self.table).drop()
         tables = self.sql.database.tables
         assert self.table not in tables
 
     def test_create_table(self):
-        self.sql.table(self.table).create(name=str, intnumber=int, floatnumber=float, json=dict, list=list).exe()
+        self.sql.table(self.table).create(name=str, intnumber=int, floatnumber=float, json=dict, list=list)
         tables = self.sql.database.tables
         columns = self.sql.table.columns
         assert self.table in tables
-        assert columns == ["primary_key", "name", "intnumber", "floatnumber", "json", "list"]
+        assert columns == {
+            "primary_key": "INTEGER",
+            "name": "TEXT",
+            "intnumber": "INT",
+            "floatnumber": "FLOAT",
+            "json": "TEXT",
+            "list": "TEXT",
+        }
 
     def test_insert_args(self):
-        self.sql.table(self.table).insert("Initial", 100, 1.5, {"one": 1}, [1, 2, 3]).exe()
+        self.sql.table(self.table).insert("Initial", 100, 1.5, {"one": 1}, [1, 2, 3])
         result = self.sql.table.select("*").where(primary_key=1).exe(1)
         assert result == (1, "Initial", 100, 1.5, {"one": 1}, [1, 2, 3])
 
     def test_insert_kwargs(self):
         self.sql.table(self.table).insert(
             name="Initial2", intnumber=200, floatnumber=2.5, json={"two": 2}, list=[4, 5, 6]
-        ).exe()
+        )
         result = self.sql.table.select("*").where(primary_key=2).exe(1)
         assert result == (2, "Initial2", 200, 2.5, {"two": 2}, [4, 5, 6])
 
@@ -56,7 +65,3 @@ class TestSQL:
         self.sql.table(self.table).delete().where(primary_key=1).exe()
         result = self.sql.table.select("*").where(primary_key=1).exe()
         assert not result
-
-    def test_get_column_type(self):
-        x = self.sql.table.columns_type
-        print(x)

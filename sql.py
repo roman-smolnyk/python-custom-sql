@@ -16,7 +16,7 @@ stream.setFormatter(formatter)
 logger.addHandler(stream)
 logger.setLevel(logging.INFO)
 
-PROHIBITED_NAMES = "user"
+PROHIBITED_NAMES = ["user"]
 
 
 def json_to_dict_converter(data: tuple):
@@ -196,21 +196,22 @@ class Base:
             return self._columns, result
         return result
 
-    def __clear_attributes(self):
+    def _clear_attributes(self):
         """Clear attributes after each execution"""
+        """Ommit using .table(name) as it will cause exception"""
         self.query = ""
         self._data = []
 
     def _check_cleared_attributes(self):
         if self.query or self._data:
-            raise ValueError("You forgot to .exe()")
+            raise ValueError(f"You forgot to .exe() query={self.query}, data={self._data}")
 
     def exe(self, fetch="all", columns=False):
-        """fetch = "all" | "one" | 23(how many) | None : IF None returns wrapper for cursor and connection\n
+        """fetch = "all" | 1 | 23(how many) | None : IF None returns wrapper for cursor and connection\n
         columns = False | True : IF True returns 'colums and result' ELSE returns only 'result'\n
         Obligatory everywhere except retrieving obj attributes"""
         result = self._exe(self.query, self._data, fetch, columns)
-        self.__clear_attributes()
+        self._clear_attributes()
         return result
 
 
@@ -246,7 +247,7 @@ class Database(Base):
             sqlite3.connect(self.name)
         self._db_name = self.name
         self._master.table._db_name = self.name
-        return self
+        return self.exe()
 
     def drop(self):
         """Do not forget to exe()"""
@@ -254,7 +255,7 @@ class Database(Base):
             self.query = f"DROP DATABASE IF EXISTS {self.name}"
         else:
             os.remove(self.name)
-        return self
+        return self.exe()
 
     def __call__(self, name: str = ""):
         self._check_cleared_attributes()
@@ -272,14 +273,7 @@ class Table(Base):
         self._master = master
 
     @property
-    def columns(self):
-        """Return all columns that exist in current table"""
-        self.query = f"Select * FROM {self.name}"
-        self.exe()
-        return self._columns
-
-    @property
-    def columns_type(self):
+    def columns(self) -> dict:
         """Return all columns and their types"""
         if self._kwargs:
             query = f"SELECT column_name, data_type FROM information_schema.columns WHERE table_name = '{self.name}'"
@@ -300,7 +294,12 @@ class Table(Base):
             result = self._exe(query)
             result = {i[1]: i[2] for i in result}
 
-        return result
+        finish = {}
+        columns = self._get_only_columns()
+        for column in columns:
+            finish[column] = result[column]
+
+        return finish
 
     @property
     def rowcount(self):
@@ -316,35 +315,37 @@ class Table(Base):
         name_type = ""
         columns = {**{"primary_key": "#"}, **columns}
         for key, value in columns.items():
+            if key.lower() in PROHIBITED_NAMES:
+                raise ValueError(f"{key} System service name, please se another one")
             data_type = self._get_data_type(value)
             name_type += key + " " + data_type + ", "
         name_type = name_type[:-2]
         self.query = f"CREATE TABLE IF NOT EXISTS {self.name} ({name_type})"
-        return self
+        return self.exe()
 
     def drop(self):
         """Do not forget to exe()"""
         self.query = f"DROP TABLE IF EXISTS {self.name}"
-        return self
+        return self.exe()
 
     def rename(self, name):
         self.query = f"ALTER TABLE {self.name} RENAME TO {name}"
         self.name = name
-        return self
+        return self.exe()
 
     def add_column(self, **column):
         """add_column(score=float)"""
         for name, value in column.items():
             data_type = self._get_data_type(value)
             self.query = f"ALTER TABLE {self.name} ADD COLUMN {name} {data_type}"
-        return self
+        return self.exe()
 
     def insert(self, *args, **kwargs):
         """insert(789, "Roman", {"dict": True} ...) or insert(id=789, name="Roman" ...)\n
         Insert via **kwargs is faster as I don't need parse column names"""
         column_names, symbols, updater = self._process_args_kwargs(*args, **kwargs)
         self.query = f"INSERT INTO {self.name} ({', '.join(column_names)}) VALUES ({', '.join(symbols)})"
-        return self
+        return self.exe()
 
     def update(self, *args, **kwargs):
         """update(789, "Roman", {"dict": True} ...) or update(id=789, name="Roman" ...)\n
@@ -360,7 +361,7 @@ class Table(Base):
         symbols = []
         updater = []
         if args:
-            column_names = self.columns[1:]
+            column_names = self._get_only_columns()[1:]
             for column in column_names:  # update
                 item = f"{column} = " + self._symbol  # update
                 updater.append(item)  # update
@@ -417,6 +418,11 @@ class Table(Base):
             print(None)
 
         print(self._master.prettify(columns, result))
+
+    def _get_only_columns(self):
+        self.query = f"Select * FROM {self.name}"
+        self.exe()
+        return self._columns
 
     def _get_data_type(self, data):
         """Convert python data type to sql data type"""
@@ -513,19 +519,3 @@ if __name__ == "__main__":
     print(sql.prettify(cols, result))
     ...
     """
-    postgres = {
-        "database": "oklahoma",
-        "user": "postgres",
-        "password": "12345",
-        "host": "localhost",
-    }
-
-    sql = SQL(**postgres)
-    # x = sql.exe("SELECT * FROM pg_catalog.pg_tables;", columns=True)
-    x = sql.exe("SELECT table_name FROM information_schema.tables WHERE (table_schema = 'public')")
-    x = [i[0] for i in x]
-    logger.info(f"{x}")
-    # x = sql.table._symbol
-    # print(x)
-    # x = sql.table("userr").create(name=str).exe()
-    # print(x)
