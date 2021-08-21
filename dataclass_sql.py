@@ -1,5 +1,5 @@
 from functools import partial
-from sql import SQL
+from .sql import SQL
 from dataclasses import dataclass, asdict
 
 
