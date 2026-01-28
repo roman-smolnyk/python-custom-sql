@@ -1,7 +1,21 @@
-# sql
-Python SQL module
+# python-custom-sql
+
+Python high level sql wrapper
+
+```python
+sql.table.select("*").where(primary_key=1).exe(1)
+```
+
+## Install Deps
 
 Windows
-```pip install psycopg2```
+
+```bash
+pip install psycopg2
+```
+
 Linux
-```pip install psycopg2-binary```
+
+```bash
+pip install psycopg2-binary
+```
